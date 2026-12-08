@@ -1,0 +1,26 @@
+
+# Dependencias
+node_modules/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Cliente Prisma generado
+/src/generated/prisma/
+
+# Archivos compilados
+dist/
+coverage/
+*.tsbuildinfo
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
+
+# Documentación de asistentes generada automáticamente
+.agents/
+.claude/
+.windsurf/
+skills-lock.json

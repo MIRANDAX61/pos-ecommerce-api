@@ -14,6 +14,7 @@ import { ProductsModule } from './products/products.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { CashSessionsModule } from './cash-sessions/cash-sessions.module.js';
 import { SalesModule } from './sales/sales.module.js';
+import { AuthModule } from './auth/auth.module.js';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { SalesModule } from './sales/sales.module.js';
     InventoryModule,
     CashSessionsModule,
     SalesModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -12,6 +12,8 @@ import { AppService } from './app.service.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
+import { CashSessionsModule } from './cash-sessions/cash-sessions.module.js';
+import { SalesModule } from './sales/sales.module.js';
 
 @Module({
   imports: [
@@ -25,6 +27,8 @@ import { InventoryModule } from './inventory/inventory.module.js';
     CategoriesModule,
     ProductsModule,
     InventoryModule,
+    CashSessionsModule,
+    SalesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

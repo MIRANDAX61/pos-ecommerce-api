@@ -8,6 +8,7 @@ export interface EnvVars {
   PORT: number;
   DATABASE_URL: string;
   JWT_SECRET: string;
+  APP_DATABASE_URL: string;
 }
 
 export const envValidationSchema = Joi.object<EnvVars, true>({
@@ -22,6 +23,10 @@ export const envValidationSchema = Joi.object<EnvVars, true>({
     .required(),
 
   JWT_SECRET: Joi.string().min(32).required(),
+
+  APP_DATABASE_URL: Joi.string()
+  .uri({ scheme: ['postgres', 'postgresql'] })
+  .required(),
 });
 
 export const envValidationOptions = {

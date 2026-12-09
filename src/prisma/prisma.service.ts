@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { PrismaClient } from '../generated/prisma/client.js';
 import type { EnvVars } from '../config/env.validation.js';
@@ -16,10 +18,21 @@ export class PrismaService
   implements OnModuleInit, OnModuleDestroy
 {
   constructor(configService: ConfigService<EnvVars, true>) {
+    const databaseUrl = configService.getOrThrow('APP_DATABASE_URL', {
+      infer: true,
+    });
+
+    const caCertificate = readFileSync(
+      join(process.cwd(), 'certs', 'supabase-ca.crt'),
+      'utf8',
+    );
+
     const adapter = new PrismaPg({
-      connectionString: configService.getOrThrow('DATABASE_URL', {
-        infer: true,
-      }),
+      connectionString: databaseUrl,
+      ssl: {
+        ca: caCertificate,
+        rejectUnauthorized: true,
+      },
     });
 
     super({ adapter });

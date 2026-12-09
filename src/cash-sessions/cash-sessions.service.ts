@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+
 import {
   CashSessionStatus,
   PaymentMethod,
@@ -81,28 +82,28 @@ export class CashSessionsService {
     throw error;
   }
 
-  async open(dto: OpenCashSessionDto) {
-    await this.validateStaff(dto.openedByUserId);
+  async open(userId: string, dto: OpenCashSessionDto) {
+    await this.validateStaff(userId);
 
     try {
       return await this.prisma.$transaction(
         async (tx) => {
           const existingSession = await tx.cashSession.findFirst({
             where: {
-              openedByUserId: dto.openedByUserId,
+              openedByUserId: userId,
               status: CashSessionStatus.OPEN,
             },
           });
 
           if (existingSession) {
             throw new ConflictException(
-              'Este cajero ya tiene una sesión de caja abierta',
+              'Este usuario ya tiene una sesión de caja abierta',
             );
           }
 
           return tx.cashSession.create({
             data: {
-              openedByUserId: dto.openedByUserId,
+              openedByUserId: userId,
               openingCash: fromCents(toCents(dto.openingCash)),
             },
             include: {
@@ -125,10 +126,10 @@ export class CashSessionsService {
     }
   }
 
-  async findOpenByCashier(cashierId: string) {
+  async findOpenByCashier(userId: string) {
     const session = await this.prisma.cashSession.findFirst({
       where: {
-        openedByUserId: cashierId,
+        openedByUserId: userId,
         status: CashSessionStatus.OPEN,
       },
       include: {
@@ -144,16 +145,19 @@ export class CashSessionsService {
 
     if (!session) {
       throw new NotFoundException(
-        'El cajero no tiene una sesión de caja abierta',
+        'No tienes una sesión de caja abierta',
       );
     }
 
     return session;
   }
 
-  async findOne(id: string) {
-    const session = await this.prisma.cashSession.findUnique({
-      where: { id },
+  async findOne(id: string, userId: string) {
+    const session = await this.prisma.cashSession.findFirst({
+      where: {
+        id,
+        openedByUserId: userId,
+      },
       include: {
         openedBy: {
           select: {
@@ -174,25 +178,40 @@ export class CashSessionsService {
     });
 
     if (!session) {
-      throw new NotFoundException('Sesión de caja no encontrada');
+      throw new NotFoundException(
+        'Sesión de caja no encontrada',
+      );
     }
 
     return session;
   }
 
-  async close(id: string, dto: CloseCashSessionDto) {
-    await this.validateStaff(dto.closedByUserId);
+  async close(
+    id: string,
+    userId: string,
+    dto: CloseCashSessionDto,
+  ) {
+    await this.validateStaff(userId);
 
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          // 1. Buscar la sesión de caja
+          // 1. Buscar la sesión
           const session = await tx.cashSession.findUnique({
             where: { id },
           });
 
           if (!session) {
-            throw new NotFoundException('Sesión de caja no encontrada');
+            throw new NotFoundException(
+              'Sesión de caja no encontrada',
+            );
+          }
+
+          // 2. Comprobar que pertenece al usuario autenticado
+          if (session.openedByUserId !== userId) {
+            throw new ForbiddenException(
+              'No puedes cerrar una sesión de caja que no te pertenece',
+            );
           }
 
           if (session.status !== CashSessionStatus.OPEN) {
@@ -201,7 +220,7 @@ export class CashSessionsService {
             );
           }
 
-          // 2. Sumar exclusivamente las ventas completadas en efectivo
+          // 3. Sumar exclusivamente las ventas completadas en efectivo
           const sales = await tx.sale.aggregate({
             where: {
               cashSessionId: id,
@@ -213,24 +232,29 @@ export class CashSessionsService {
             },
           });
 
-          // 3. Calcular la conciliación en centavos
-          const openingCents = toCents(session.openingCash.toString());
+          // 4. Calcular la conciliación en centavos
+          const openingCents = toCents(
+            session.openingCash.toString(),
+          );
+
           const salesCents = toCents(
             sales._sum.total?.toString() ?? '0',
           );
+
           const countedCents = toCents(dto.countedCash);
 
           const expectedCents = openingCents + salesCents;
           const differenceCents = countedCents - expectedCents;
 
-          // 4. Cerrar la caja
+          // 5. Cerrar la caja vinculándola al usuario autenticado
           const updateResult = await tx.cashSession.updateMany({
             where: {
               id,
+              openedByUserId: userId,
               status: CashSessionStatus.OPEN,
             },
             data: {
-              closedByUserId: dto.closedByUserId,
+              closedByUserId: userId,
               expectedCash: fromCents(expectedCents),
               countedCash: fromCents(countedCents),
               difference: fromCents(differenceCents),

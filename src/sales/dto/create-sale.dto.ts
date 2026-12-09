@@ -8,6 +8,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+
 import { PaymentMethod } from '../../generated/prisma/enums.js';
 import { CreateSaleItemDto } from './create-sale-item.dto.js';
 
@@ -18,13 +19,6 @@ export class CreateSaleDto {
   })
   @IsUUID()
   cashSessionId: string;
-
-  @ApiProperty({
-    example: '28ab0800-e8b0-4b5f-a2c3-6c535dcd6edd',
-    description: 'UUID del cajero que realiza la venta',
-  })
-  @IsUUID()
-  cashierUserId: string;
 
   @ApiProperty({
     enum: PaymentMethod,

@@ -10,6 +10,7 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+
 import {
   CashSessionStatus,
   MovementType,
@@ -44,7 +45,7 @@ function fromCents(cents: number): string {
 export class SalesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(dto: CreateSaleDto) {
+  async create(userId: string, dto: CreateSaleDto) {
     // Agrupar productos repetidos para evitar líneas duplicadas.
     const quantities = new Map<string, number>();
 
@@ -80,16 +81,16 @@ export class SalesService {
             throw new ConflictException('La caja no está abierta');
           }
 
-          // 2. Verificar que el cajero sea quien abrió la caja.
-          if (cashSession.openedByUserId !== dto.cashierUserId) {
+          // 2. Comprobar que la caja pertenezca al usuario autenticado.
+          if (cashSession.openedByUserId !== userId) {
             throw new ForbiddenException(
-              'Este cajero no abrió la sesión de caja seleccionada',
+              'No puedes registrar ventas en una caja que no te pertenece',
             );
           }
 
-          // 3. Verificar que el cajero esté activo y autorizado.
+          // 3. Consultar el usuario autenticado.
           const cashier = await tx.user.findUnique({
-            where: { id: dto.cashierUserId },
+            where: { id: userId },
           });
 
           if (!cashier || !cashier.isActive) {
@@ -164,11 +165,11 @@ export class SalesService {
           const receiptNumber =
             `POS-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
 
-          // 6. Crear la venta.
+          // 6. Crear la venta con el usuario autenticado.
           const sale = await tx.sale.create({
             data: {
               cashSessionId: dto.cashSessionId,
-              cashierUserId: dto.cashierUserId,
+              cashierUserId: userId,
               receiptNumber,
               paymentMethod: dto.paymentMethod,
               status: SaleStatus.COMPLETED,
@@ -271,8 +272,12 @@ export class SalesService {
     }
   }
 
-  async findAll() {
+  async findAll(userId: string, role: UserRole) {
     return this.prisma.sale.findMany({
+      where:
+        role === UserRole.ADMIN
+          ? {}
+          : { cashierUserId: userId },
       include: {
         cashier: {
           select: {
@@ -288,9 +293,14 @@ export class SalesService {
     });
   }
 
-  async findOne(id: string) {
-    const sale = await this.prisma.sale.findUnique({
-      where: { id },
+  async findOne(id: string, userId: string, role: UserRole) {
+    const sale = await this.prisma.sale.findFirst({
+      where: {
+        id,
+        ...(role === UserRole.ADMIN
+          ? {}
+          : { cashierUserId: userId }),
+      },
       include: {
         cashier: {
           select: {

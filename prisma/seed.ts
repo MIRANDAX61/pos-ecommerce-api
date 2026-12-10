@@ -1,11 +1,8 @@
 
 import 'dotenv/config';
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import bcrypt from 'bcryptjs';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaNeon } from '@prisma/adapter-neon';
 
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { UserRole } from '../src/generated/prisma/enums.js';
@@ -20,19 +17,11 @@ function getRequiredEnv(name: string): string {
   return value;
 }
 
-const connectionString = getRequiredEnv('APP_DATABASE_URL');
+// El seed utiliza la conexión directa de Neon.
+const connectionString = getRequiredEnv('DATABASE_URL');
 
-const caCertificate = readFileSync(
-  join(process.cwd(), 'certs', 'supabase-ca.crt'),
-  'utf8',
-);
-
-const adapter = new PrismaPg({
+const adapter = new PrismaNeon({
   connectionString,
-  ssl: {
-    ca: caCertificate,
-    rejectUnauthorized: true,
-  },
 });
 
 const prisma = new PrismaClient({ adapter });

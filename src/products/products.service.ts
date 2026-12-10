@@ -49,6 +49,81 @@ export class ProductsService {
     });
   }
 
+  // Catálogo público: solamente productos activos,
+  // con stock disponible y categoría activa.
+  // No se expone purchaseCost.
+  async findCatalog() {
+    return this.prisma.product.findMany({
+      where: {
+        isActive: true,
+        stock: {
+          gt: 0,
+        },
+        category: {
+          is: {
+            isActive: true,
+          },
+        },
+      },
+      select: {
+        id: true,
+        sku: true,
+        name: true,
+        description: true,
+        salePrice: true,
+        stock: true,
+        isActive: true,
+        categoryId: true,
+        createdAt: true,
+        updatedAt: true,
+        category: true,
+      },
+      orderBy: {
+        name: 'asc',
+      },
+    });
+  }
+
+  // Detalle público: un producto debe estar disponible.
+  async findCatalogOne(id: string) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id,
+        isActive: true,
+        stock: {
+          gt: 0,
+        },
+        category: {
+          is: {
+            isActive: true,
+          },
+        },
+      },
+      select: {
+        id: true,
+        sku: true,
+        name: true,
+        description: true,
+        salePrice: true,
+        stock: true,
+        isActive: true,
+        categoryId: true,
+        createdAt: true,
+        updatedAt: true,
+        category: true,
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException(
+        'Producto no encontrado o no disponible',
+      );
+    }
+
+    return product;
+  }
+
+  // Listado interno completo para ADMIN y CASHIER.
   async findAll() {
     return this.prisma.product.findMany({
       include: {
@@ -60,6 +135,7 @@ export class ProductsService {
     });
   }
 
+  // Consulta interna completa.
   async findOne(id: string) {
     const product = await this.prisma.product.findUnique({
       where: { id },

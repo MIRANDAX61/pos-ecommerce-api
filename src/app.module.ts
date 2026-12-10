@@ -15,6 +15,11 @@ import { InventoryModule } from './inventory/inventory.module.js';
 import { CashSessionsModule } from './cash-sessions/cash-sessions.module.js';
 import { SalesModule } from './sales/sales.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { CartModule } from './cart/cart.module.js';
+import { AddressesModule } from './addresses/addresses.module.js';
+import { AddressesService } from './addresses/addresses.service.js';
+import { AddressesController } from './addresses/addresses.controller.js';
+import { OrdersModule } from './orders/orders.module.js';
 
 @Module({
   imports: [
@@ -31,8 +36,11 @@ import { AuthModule } from './auth/auth.module.js';
     CashSessionsModule,
     SalesModule,
     AuthModule,
+    CartModule,
+    AddressesModule,
+    OrdersModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  controllers: [AppController, AddressesController],
+  providers: [AppService, AddressesService],
 })
 export class AppModule {}

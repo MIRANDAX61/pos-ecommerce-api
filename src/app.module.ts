@@ -20,6 +20,7 @@ import { AddressesModule } from './addresses/addresses.module.js';
 import { AddressesService } from './addresses/addresses.service.js';
 import { AddressesController } from './addresses/addresses.controller.js';
 import { OrdersModule } from './orders/orders.module.js';
+import { HealthModule } from './health/health.module.js';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { OrdersModule } from './orders/orders.module.js';
     CartModule,
     AddressesModule,
     OrdersModule,
+    HealthModule,
   ],
   controllers: [AppController, AddressesController],
   providers: [AppService, AddressesService],

@@ -21,6 +21,7 @@ import { AddressesService } from './addresses/addresses.service.js';
 import { AddressesController } from './addresses/addresses.controller.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { HealthModule } from './health/health.module.js';
+import { WebhooksModule } from './webhooks/webhooks.module.js';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { HealthModule } from './health/health.module.js';
     AddressesModule,
     OrdersModule,
     HealthModule,
+    WebhooksModule,
   ],
   controllers: [AppController, AddressesController],
   providers: [AppService, AddressesService],

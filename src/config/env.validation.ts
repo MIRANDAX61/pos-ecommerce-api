@@ -9,6 +9,8 @@ export interface EnvVars {
   DATABASE_URL: string;
   JWT_SECRET: string;
   APP_DATABASE_URL: string;
+  MOCKPAY_SECRET_KEY: string;
+  MOCKPAY_PUBLIC_KEY: string;
 }
 
 export const envValidationSchema = Joi.object<EnvVars, true>({
@@ -27,6 +29,9 @@ export const envValidationSchema = Joi.object<EnvVars, true>({
   APP_DATABASE_URL: Joi.string()
   .uri({ scheme: ['postgres', 'postgresql'] })
   .required(),
+
+  MOCKPAY_SECRET_KEY: Joi.string().required(),
+  MOCKPAY_PUBLIC_KEY: Joi.string().required(),
 });
 
 export const envValidationOptions = {

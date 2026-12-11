@@ -29,7 +29,6 @@ import type { AuthenticatedRequest } from '../auth/interfaces/authenticated-requ
 
 import { OrdersService } from './orders.service.js';
 import { CheckoutDto } from './dto/checkout.dto.js';
-import { SimulateMockPayDto } from './dto/simulate-mockpay.dto.js';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
 
 @ApiTags('Orders')
@@ -60,26 +59,6 @@ export class OrdersController {
     );
   }
 
-  @Post(':id/mockpay/simulate')
-  @Roles(UserRole.ADMIN)
-  @ApiOperation({
-    summary: 'Simular la respuesta de pago de MockPay',
-  })
-  simulateMockPay(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Req() request: AuthenticatedRequest,
-    @Body() dto: SimulateMockPayDto,
-  ) {
-    if (!request.user) {
-      throw new UnauthorizedException('Usuario no autenticado');
-    }
-
-    return this.ordersService.simulateMockPay(
-      id,
-      request.user.id,
-      dto,
-    );
-  }
 
   @Get()
   @Roles(UserRole.CUSTOMER, UserRole.ADMIN)

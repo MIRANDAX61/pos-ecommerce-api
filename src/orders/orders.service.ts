@@ -21,8 +21,12 @@ import {
 
 import { CheckoutDto } from './dto/checkout.dto.js';
 
-import { SimulateMockPayDto } from './dto/simulate-mockpay.dto.js';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
+import { MockPayService } from '../mockpay/mockpay.service.js';
+
+import type {
+  MockPayPaymentDetails,
+} from '../mockpay/mockpay.service.js';
 type OrderRole = UserRole;
 // Convertir importes a centavos para evitar errores de precisión.
 function toCents(value: string): number {
@@ -43,11 +47,14 @@ function fromCents(cents: number): string {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+  private readonly prisma: PrismaService,
+  private readonly mockPayService: MockPayService,
+) {}
 
   async createCheckout(userId: string, dto: CheckoutDto) {
     try {
-      return await this.prisma.$transaction(
+      const order = await this.prisma.$transaction(
         async (tx) => {
           // 1. Verificar que la dirección pertenezca al cliente.
           const address = await tx.address.findFirst({
@@ -235,6 +242,32 @@ export class OrdersService {
           isolationLevel: 'Serializable',
         },
       );
+
+      // Crear una intención de pago real en MockPay.
+      const paymentIntent =
+        await this.mockPayService.createPaymentIntent({
+          amount: Number(order.total.toString()),
+          currency: 'BOB',
+          orderId: order.id,
+        });
+
+      // Guardar el identificador de la transacción de MockPay.
+      const updatedPayment = await this.prisma.payment.update({
+        where: {
+          orderId: order.id,
+        },
+        data: {
+          providerReference: paymentIntent.transactionId,
+        },
+      });
+
+      // Devolver el pedido junto con la URL del checkout.
+      return {
+        ...order,
+        payment: updatedPayment,
+        checkoutUrl: paymentIntent.checkoutUrl,
+      };
+
     } catch (error: unknown) {
       if (
         typeof error === 'object' &&
@@ -250,284 +283,6 @@ export class OrdersService {
         if (error.code === 'P2002') {
           throw new ConflictException(
             'Este carrito ya fue procesado en un pedido',
-          );
-        }
-      }
-
-      throw error;
-    }
-  }
-
-
-  async simulateMockPay(
-    orderId: string,
-    adminUserId: string,
-    dto: SimulateMockPayDto,
-  ) {
-    try {
-      return await this.prisma.$transaction(
-        async (tx) => {
-          // 1. Buscar el pedido, sus productos y su pago.
-          const order = await tx.order.findUnique({
-            where: { id: orderId },
-            include: {
-              payment: true,
-              items: true,
-            },
-          });
-
-          if (!order) {
-            throw new NotFoundException('Pedido no encontrado');
-          }
-
-          if (!order.payment) {
-            throw new NotFoundException(
-              'No se encontró el pago asociado al pedido',
-            );
-          }
-
-          // 2. Evitar procesar dos veces el mismo pedido.
-          if (
-            order.status !== OrderStatus.PENDING ||
-            order.payment.status !== PaymentStatus.PENDING
-          ) {
-            throw new ConflictException(
-              'Este pedido ya tiene un pago procesado',
-            );
-          }
-
-          // 3. Verificar que el importe del pago coincida con el pedido.
-          if (
-            toCents(order.total.toString()) !==
-            toCents(order.payment.amount.toString())
-          ) {
-            throw new ConflictException(
-              'El importe del pago no coincide con el total del pedido',
-            );
-          }
-
-          if (order.items.length === 0) {
-            throw new BadRequestException(
-              'El pedido no contiene productos',
-            );
-          }
-
-          const providerReference =
-            `MOCKPAY-${randomUUID().toUpperCase()}`;
-
-          const approved = dto.result === 'APPROVED';
-
-          // 4. Si MockPay rechaza el pago, cancelar el pedido.
-          if (!approved) {
-            const paymentUpdate = await tx.payment.updateMany({
-              where: {
-                id: order.payment.id,
-                status: PaymentStatus.PENDING,
-              },
-              data: {
-                status: PaymentStatus.REJECTED,
-                providerReference,
-              },
-            });
-
-            if (paymentUpdate.count !== 1) {
-              throw new ConflictException(
-                'El pago ya fue procesado',
-              );
-            }
-
-            const orderUpdate = await tx.order.updateMany({
-              where: {
-                id: orderId,
-                status: OrderStatus.PENDING,
-              },
-              data: {
-                status: OrderStatus.CANCELLED,
-              },
-            });
-
-            if (orderUpdate.count !== 1) {
-              throw new ConflictException(
-                'El pedido ya fue modificado',
-              );
-            }
-
-            await tx.orderStatusHistory.create({
-              data: {
-                orderId,
-                changedByUserId: adminUserId,
-                previousStatus: OrderStatus.PENDING,
-                newStatus: OrderStatus.CANCELLED,
-                note: 'Pago rechazado por la simulación de MockPay',
-              },
-            });
-          }
-
-          // 5. Si se aprueba, validar y descontar el inventario.
-          if (approved) {
-            for (const item of order.items) {
-              const product = await tx.product.findUnique({
-                where: {
-                  id: item.productId,
-                },
-              });
-
-              if (!product) {
-                throw new NotFoundException(
-                  `Producto ${item.productName} no encontrado`,
-                );
-              }
-
-              if (!product.isActive) {
-                throw new ConflictException(
-                  `El producto ${product.name} ya no está disponible`,
-                );
-              }
-
-              if (product.stock < item.quantity) {
-                throw new ConflictException(
-                  `Stock insuficiente para ${product.name}. Disponible: ${product.stock}`,
-                );
-              }
-
-              // Actualización condicional para prevenir ventas simultáneas.
-              const stockUpdate = await tx.product.updateMany({
-                where: {
-                  id: product.id,
-                  isActive: true,
-                  stock: {
-                    gte: item.quantity,
-                  },
-                  AND: [
-                    {
-                      stock: product.stock,
-                    },
-                  ],
-                },
-                data: {
-                  stock: {
-                    decrement: item.quantity,
-                  },
-                },
-              });
-
-              if (stockUpdate.count !== 1) {
-                throw new ConflictException(
-                  `El stock de ${product.name} cambió durante el pago`,
-                );
-              }
-
-              const stockAfter =
-                product.stock - item.quantity;
-
-              // Registrar el movimiento de inventario.
-              await tx.stockMovement.create({
-                data: {
-                  productId: product.id,
-                  performedByUserId: adminUserId,
-                  orderItemId: item.id,
-                  movementType: MovementType.ONLINE_ORDER,
-                  quantity: item.quantity,
-                  stockBefore: product.stock,
-                  stockAfter,
-                  reason: `Pedido web ${order.orderNumber} pagado mediante MockPay`,
-                },
-              });
-            }
-
-            // 6. Confirmar el pago.
-            const paymentUpdate = await tx.payment.updateMany({
-              where: {
-                id: order.payment.id,
-                status: PaymentStatus.PENDING,
-              },
-              data: {
-                status: PaymentStatus.APPROVED,
-                providerReference,
-                paidAt: new Date(),
-              },
-            });
-
-            if (paymentUpdate.count !== 1) {
-              throw new ConflictException(
-                'El pago ya fue procesado',
-              );
-            }
-
-            // 7. Cambiar el pedido a PAGADO.
-            const orderUpdate = await tx.order.updateMany({
-              where: {
-                id: orderId,
-                status: OrderStatus.PENDING,
-              },
-              data: {
-                status: OrderStatus.PAID,
-              },
-            });
-
-            if (orderUpdate.count !== 1) {
-              throw new ConflictException(
-                'El pedido ya fue modificado',
-              );
-            }
-
-            // 8. Registrar el cambio de estado.
-            await tx.orderStatusHistory.create({
-              data: {
-                orderId,
-                changedByUserId: adminUserId,
-                previousStatus: OrderStatus.PENDING,
-                newStatus: OrderStatus.PAID,
-                note: 'Pago aprobado mediante la simulación de MockPay',
-              },
-            });
-          }
-
-          // 9. Devolver el pedido actualizado.
-          return tx.order.findUniqueOrThrow({
-            where: { id: orderId },
-            include: {
-              customer: {
-                select: {
-                  id: true,
-                  fullName: true,
-                  email: true,
-                },
-              },
-              address: true,
-              items: {
-                include: {
-                  product: true,
-                },
-              },
-              payment: true,
-              statusHistory: {
-                orderBy: {
-                  changedAt: 'asc',
-                },
-              },
-            },
-          });
-        },
-        {
-          isolationLevel: 'Serializable',
-        },
-      );
-    } catch (error: unknown) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error
-      ) {
-        if (error.code === 'P2034') {
-          throw new ConflictException(
-            'El pago tuvo un conflicto concurrente. Inténtalo nuevamente.',
-          );
-        }
-
-        if (error.code === 'P2002') {
-          throw new ConflictException(
-            'La referencia del pago ya existe',
           );
         }
       }
@@ -689,6 +444,7 @@ export class OrdersService {
           isolationLevel: 'Serializable',
         },
       );
+    
     } catch (error: unknown) {
       if (
         typeof error === 'object' &&
@@ -698,6 +454,317 @@ export class OrdersService {
       ) {
         throw new ConflictException(
           'El pedido tuvo un conflicto concurrente. Inténtalo nuevamente.',
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  async processMockPayWebhook(
+    verifiedPayment: MockPayPaymentDetails,
+    event: 'payment.succeeded' | 'payment.failed',
+  ) {
+    const isApproved = event === 'payment.succeeded';
+
+    // 1. Comprobar que el evento coincida con el estado real.
+    const expectedProviderStatus = isApproved
+      ? 'SUCCEEDED'
+      : 'FAILED';
+
+    if (verifiedPayment.status !== expectedProviderStatus) {
+      throw new ConflictException(
+        'El evento recibido no coincide con el estado real de MockPay',
+      );
+    }
+
+    // 2. Nuestro comercio trabaja en bolivianos.
+    if (verifiedPayment.currency !== 'BOB') {
+      throw new ConflictException(
+        'La moneda de la transacción no coincide con BOB',
+      );
+    }
+
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          // 3. Buscar el pedido y su pago.
+          const order = await tx.order.findUnique({
+            where: {
+              id: verifiedPayment.metadata.order_id,
+            },
+            include: {
+              payment: true,
+              items: true,
+            },
+          });
+
+          if (!order) {
+            throw new NotFoundException(
+              'Pedido asociado a la transacción no encontrado',
+            );
+          }
+
+          if (!order.payment) {
+            throw new NotFoundException(
+              'El pedido no tiene un pago registrado',
+            );
+          }
+
+          // 4. Comprobar que la transacción pertenece al pedido.
+          if (
+            order.payment.provider !== 'MOCKPAY' ||
+            order.payment.providerReference !== verifiedPayment.id
+          ) {
+            throw new ConflictException(
+              'La transacción no coincide con el pago registrado',
+            );
+          }
+
+          // 5. Comprobar que los importes coincidan.
+          const providerAmount = toCents(
+            String(verifiedPayment.amount),
+          );
+
+          const orderAmount = toCents(
+            order.total.toString(),
+          );
+
+          const paymentAmount = toCents(
+            order.payment.amount.toString(),
+          );
+
+          if (
+            providerAmount !== orderAmount ||
+            providerAmount !== paymentAmount
+          ) {
+            throw new ConflictException(
+              'El importe de la transacción no coincide con el pedido',
+            );
+          }
+
+          // 6. Comprobar si ya procesamos esta notificación.
+          const alreadyApproved =
+            isApproved &&
+            order.status === OrderStatus.PAID &&
+            order.payment.status === PaymentStatus.APPROVED;
+
+          const alreadyRejected =
+            !isApproved &&
+            order.status === OrderStatus.CANCELLED &&
+            order.payment.status === PaymentStatus.REJECTED;
+
+          if (alreadyApproved || alreadyRejected) {
+            return {
+              received: true,
+              processed: false,
+              duplicate: true,
+              orderId: order.id,
+              status: order.status,
+              message: 'Esta notificación ya fue procesada',
+            };
+          }
+
+          if (
+            order.status !== OrderStatus.PENDING ||
+            order.payment.status !== PaymentStatus.PENDING
+          ) {
+            throw new ConflictException(
+              'El pedido o el pago ya tiene un estado diferente de PENDING',
+            );
+          }
+
+          if (order.items.length === 0) {
+            throw new ConflictException(
+              'El pedido no contiene productos',
+            );
+          }
+
+          // 7. Procesar el pago rechazado.
+          if (!isApproved) {
+            const paymentUpdate = await tx.payment.updateMany({
+              where: {
+                id: order.payment.id,
+                status: PaymentStatus.PENDING,
+                providerReference: verifiedPayment.id,
+              },
+              data: {
+                status: PaymentStatus.REJECTED,
+              },
+            });
+
+            if (paymentUpdate.count !== 1) {
+              throw new ConflictException(
+                'El pago ya fue modificado',
+              );
+            }
+
+            const orderUpdate = await tx.order.updateMany({
+              where: {
+                id: order.id,
+                status: OrderStatus.PENDING,
+              },
+              data: {
+                status: OrderStatus.CANCELLED,
+              },
+            });
+
+            if (orderUpdate.count !== 1) {
+              throw new ConflictException(
+                'El pedido ya fue modificado',
+              );
+            }
+
+            await tx.orderStatusHistory.create({
+              data: {
+                orderId: order.id,
+                changedByUserId: null,
+                previousStatus: OrderStatus.PENDING,
+                newStatus: OrderStatus.CANCELLED,
+                note: 'Pago rechazado por MockPay',
+              },
+            });
+          }
+
+          // 8. Procesar el pago aprobado.
+          if (isApproved) {
+            for (const item of order.items) {
+              const product = await tx.product.findUnique({
+                where: {
+                  id: item.productId,
+                },
+              });
+
+              if (!product || !product.isActive) {
+                throw new ConflictException(
+                  `El producto ${item.productName} ya no está disponible`,
+                );
+              }
+
+              if (product.stock < item.quantity) {
+                throw new ConflictException(
+                  `Stock insuficiente para ${product.name}. Disponible: ${product.stock}`,
+                );
+              }
+
+              // Descuento condicional para prevenir sobreventa.
+              const stockUpdate = await tx.product.updateMany({
+                where: {
+                  id: product.id,
+                  isActive: true,
+                  stock: product.stock,
+                  AND: [
+                    {
+                      stock: {
+                        gte: item.quantity,
+                      },
+                    },
+                  ],
+                },
+                data: {
+                  stock: {
+                    decrement: item.quantity,
+                  },
+                },
+              });
+
+              if (stockUpdate.count !== 1) {
+                throw new ConflictException(
+                  `El stock de ${product.name} cambió durante el procesamiento`,
+                );
+              }
+
+              // Registrar el movimiento del inventario.
+              await tx.stockMovement.create({
+                data: {
+                  productId: product.id,
+                  performedByUserId: null,
+                  orderItemId: item.id,
+                  movementType: MovementType.ONLINE_ORDER,
+                  quantity: item.quantity,
+                  stockBefore: product.stock,
+                  stockAfter: product.stock - item.quantity,
+                  reason: `Pedido web ${order.orderNumber} pagado mediante MockPay`,
+                },
+              });
+            }
+
+            // Confirmar el pago.
+            const paymentUpdate = await tx.payment.updateMany({
+              where: {
+                id: order.payment.id,
+                status: PaymentStatus.PENDING,
+                providerReference: verifiedPayment.id,
+              },
+              data: {
+                status: PaymentStatus.APPROVED,
+                paidAt: new Date(),
+              },
+            });
+
+            if (paymentUpdate.count !== 1) {
+              throw new ConflictException(
+                'El pago ya fue procesado',
+              );
+            }
+
+            // Cambiar el pedido a PAGADO.
+            const orderUpdate = await tx.order.updateMany({
+              where: {
+                id: order.id,
+                status: OrderStatus.PENDING,
+              },
+              data: {
+                status: OrderStatus.PAID,
+              },
+            });
+
+            if (orderUpdate.count !== 1) {
+              throw new ConflictException(
+                'El pedido ya fue modificado',
+              );
+            }
+
+            await tx.orderStatusHistory.create({
+              data: {
+                orderId: order.id,
+                changedByUserId: null,
+                previousStatus: OrderStatus.PENDING,
+                newStatus: OrderStatus.PAID,
+                note: 'Pago confirmado mediante webhook de MockPay',
+              },
+            });
+          }
+
+          // 9. Devolver el pedido actualizado.
+          return tx.order.findUniqueOrThrow({
+            where: {
+              id: order.id,
+            },
+            include: {
+              payment: true,
+              items: true,
+              statusHistory: {
+                orderBy: {
+                  changedAt: 'asc',
+                },
+              },
+            },
+          });
+        },
+        {
+          isolationLevel: 'Serializable',
+        },
+      );
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'P2034'
+      ) {
+        throw new ConflictException(
+          'Conflicto concurrente al procesar la notificación de MockPay',
         );
       }
 

@@ -24,6 +24,9 @@ export class WebhooksService {
   ) {}
 
   async receiveMockPayNotification(dto: MockPayWebhookDto) {
+    this.logger.log(
+      `WEBHOOK RECIBIDO | Evento: ${dto.event} | Transacción: ${dto.id} | Pedido: ${dto.metadata.order_id}`,
+    );
     // 1. Determinar qué estado debería tener la transacción.
     const expectedStatus =
       dto.event === 'payment.succeeded'

@@ -1,132 +1,297 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# POS & E-commerce API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API REST para un sistema de punto de venta (POS) y comercio electrónico. Permite administrar usuarios, catálogo, inventario, caja, ventas presenciales, carritos, direcciones y pedidos provenientes de la web o de redes sociales.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Tecnologías
 
-## Description
+- **NestJS 12** y **TypeScript** para la API REST.
+- **PostgreSQL** alojado en **Neon**.
+- **Prisma ORM 7** para el acceso a datos y las migraciones.
+- **JWT**, Passport y guards por roles para autenticación y autorización.
+- **class-validator** y **class-transformer** para validar y transformar solicitudes.
+- **Joi** para validar variables de entorno.
+- **Swagger / OpenAPI** para explorar y probar los endpoints.
+- **MockPay** para procesar pagos del checkout web.
+- **pnpm**, **Vitest** y **Oxlint** para gestión de dependencias, pruebas y análisis estático.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Funcionalidades
 
-## Project setup
+- Registro e inicio de sesión de clientes con JWT.
+- Administración de categorías y productos.
+- Catálogo público y consulta interna de productos.
+- Control de inventario y registro de movimientos.
+- Apertura, consulta, cierre y conciliación de sesiones de caja.
+- Registro e historial de ventas POS.
+- Carrito de compras y administración de direcciones del cliente.
+- Checkout web con generación de intención de pago en MockPay.
+- Recepción y verificación de notificaciones de MockPay mediante webhook.
+- Registro de pedidos SOCIAL por un administrador y confirmación manual del pago.
+- Seguimiento de estados logísticos de pedidos.
 
-```bash
-$ pnpm install
+## Arquitectura del proyecto
+
+```text
+src/
+├── addresses/       # Direcciones de entrega
+├── auth/            # Registro, login, JWT y roles
+├── cart/            # Carrito del cliente
+├── cash-sessions/   # Sesiones de caja
+├── categories/      # Categorías
+├── config/          # Validación de variables de entorno
+├── health/          # Health check
+├── inventory/       # Movimientos de inventario
+├── mockpay/         # Cliente de integración con MockPay
+├── orders/          # Checkout web y pedidos SOCIAL
+├── prisma/          # PrismaService y módulo de base de datos
+├── products/        # Catálogo y productos
+├── sales/           # Ventas POS
+└── webhooks/        # Webhooks de proveedores de pago
+
+prisma/
+├── migrations/      # Historial de migraciones
+├── schema.prisma    # Modelo de datos
+└── seed.ts          # Datos iniciales de usuarios
+
+docs/
+├── der-pos-ecommerce.dbml  # Modelo ER en DBML
+└── ERD.md                  # Diagrama ER en Mermaid
 ```
 
-## Compile and run the project
+## Requisitos previos
+
+- Node.js compatible con NestJS 12 y Prisma 7.
+- pnpm.
+- Una base de datos PostgreSQL, por ejemplo Neon.
+- Credenciales de MockPay para las operaciones de checkout web.
+
+## Configuración local
+
+1. Clona el repositorio e instala las dependencias:
+
+   ```bash
+   git clone https://github.com/MIRANDAX61/pos-ecommerce-api.git
+   cd pos-ecommerce-api
+   pnpm install --frozen-lockfile
+   ```
+
+2. Copia `.env.example` como `.env` y completa los valores con tus credenciales locales. En PowerShell:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+3. Genera Prisma Client:
+
+   ```bash
+   pnpm exec prisma generate --config ./prisma7.config.ts
+   ```
+
+4. Aplica las migraciones existentes a la base de datos configurada:
+
+   ```bash
+   pnpm exec prisma migrate deploy --config ./prisma7.config.ts
+   ```
+
+5. Opcionalmente, carga los usuarios iniciales. Antes, completa las nueve variables `SEED_*` descritas en la sección de entorno:
+
+   ```bash
+   pnpm exec prisma db seed --config ./prisma7.config.ts
+   ```
+
+6. Inicia la API en modo desarrollo:
+
+   ```bash
+   pnpm start:dev
+   ```
+
+La API local escucha en `http://localhost:3000` por defecto.
+
+## Variables de entorno
+
+| Variable | Obligatoria para la API | Uso |
+|---|---:|---|
+| `NODE_ENV` | No | Entorno: `development`, `production` o `test`. Por defecto `development`. |
+| `PORT` | No | Puerto HTTP. Por defecto `3000`; Render proporciona su propio valor. |
+| `DATABASE_URL` | Sí | Conexión PostgreSQL utilizada por Prisma CLI y por el script de seed. |
+| `APP_DATABASE_URL` | Sí | Conexión PostgreSQL utilizada por la API en tiempo de ejecución mediante `PrismaNeon`. |
+| `JWT_SECRET` | Sí | Secreto de firma JWT; debe tener al menos 32 caracteres. |
+| `MOCKPAY_SECRET_KEY` | Sí | Clave privada usada al crear intenciones de pago. |
+| `MOCKPAY_PUBLIC_KEY` | Sí | Clave pública usada para verificar que una transacción pertenece al comercio. |
+
+El archivo `prisma7.config.ts` usa `DATABASE_URL`. `PrismaService` usa `APP_DATABASE_URL`. Configura ambas con las cadenas de conexión correctas de Neon para el entorno correspondiente.
+
+El seed requiere además estas variables; solo son necesarias cuando se ejecuta `prisma db seed`:
+
+- `SEED_ADMIN_NAME`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`
+- `SEED_CASHIER_NAME`, `SEED_CASHIER_EMAIL`, `SEED_CASHIER_PASSWORD`
+- `SEED_CUSTOMER_NAME`, `SEED_CUSTOMER_EMAIL`, `SEED_CUSTOMER_PASSWORD`
+
+**Nunca subas `.env`, contraseñas, tokens ni claves reales al repositorio.** El `.gitignore` excluye los archivos `.env` y permite versionar únicamente `.env.example`.
+
+## Prisma y migraciones
+
+El proyecto utiliza un archivo de configuración llamado `prisma7.config.ts` (nombre personalizado). Por eso, los comandos de Prisma deben indicar `--config ./prisma7.config.ts`.
+
+Comandos frecuentes:
 
 ```bash
-# development
-$ pnpm run start
+# Generar Prisma Client
+pnpm exec prisma generate --config ./prisma7.config.ts
 
-# watch mode
-$ pnpm run start:dev
+# Revisar el estado de las migraciones
+pnpm exec prisma migrate status --config ./prisma7.config.ts
 
-# production mode
-$ pnpm run start:prod
+# Aplicar migraciones pendientes (entornos existentes / producción)
+pnpm exec prisma migrate deploy --config ./prisma7.config.ts
+
+# Crear y aplicar una migración durante el desarrollo
+pnpm exec prisma migrate dev --name nombre_de_la_migracion --config ./prisma7.config.ts
+
+# Después de modificar el esquema, generar el cliente explícitamente
+pnpm exec prisma generate --config ./prisma7.config.ts
 ```
 
-## Run tests
+No utilices `migrate reset` en una base de datos con información que debas conservar. `migrate deploy` aplica migraciones pendientes; no crea una migración nueva ni genera Prisma Client automáticamente.
+
+## Scripts disponibles
+
+| Comando | Descripción |
+|---|---|
+| `pnpm start:dev` | Ejecuta NestJS en modo watch. |
+| `pnpm build` | Compila la aplicación. |
+| `pnpm start:prod` | Ejecuta el código compilado en `dist`. |
+| `pnpm test` | Ejecuta las pruebas con Vitest. |
+| `pnpm run test:e2e` | Ejecuta las pruebas E2E. |
+| `pnpm run test:cov` | Ejecuta las pruebas con cobertura. |
+| `pnpm lint` | Ejecuta Oxlint sobre `src/` y `test/`. |
+| `pnpm format` | Formatea archivos TypeScript de `src/` y `test/`. |
+
+La suite automatizada versionada actualmente es reducida: incluye la prueba E2E base de `GET /` y la prueba del controlador inicial. No debe interpretarse como cobertura automatizada completa de todos los módulos. Los flujos de checkout, MockPay y pedidos SOCIAL también deben validarse en un entorno de pruebas controlado mediante Swagger.
+
+## Swagger y health check
+
+Con la API en ejecución:
+
+- **Swagger UI:** `http://localhost:3000/api`
+- **Health check:** `http://localhost:3000/healthz`
+
+El `ValidationPipe` global aplica `whitelist`, `forbidNonWhitelisted` y `transform` para validar los DTOs y rechazar propiedades no declaradas.
+
+## Endpoints
+
+Los endpoints protegidos requieren `Authorization: Bearer <JWT>`. Los permisos indicados corresponden a los guards y decoradores de los controladores.
+
+| Módulo | Método | Ruta | Acceso |
+|---|---|---|---|
+| Authentication | `POST` | `/auth/register` | Público |
+| Authentication | `POST` | `/auth/login` | Público |
+| Authentication | `GET` | `/auth/profile` | JWT |
+| Categories | `GET` | `/categories` | Público |
+| Categories | `GET` | `/categories/:id` | Público |
+| Categories | `POST` | `/categories` | ADMIN |
+| Categories | `PATCH` | `/categories/:id` | ADMIN |
+| Categories | `DELETE` | `/categories/:id` | ADMIN |
+| Products | `GET` | `/products/catalog` | Público |
+| Products | `GET` | `/products/catalog/:id` | Público |
+| Products | `GET` | `/products` | ADMIN, CASHIER |
+| Products | `GET` | `/products/:id` | ADMIN, CASHIER |
+| Products | `POST` | `/products` | ADMIN |
+| Products | `PATCH` | `/products/:id` | ADMIN |
+| Products | `DELETE` | `/products/:id` | ADMIN |
+| Inventory | `POST` | `/inventory/movements` | ADMIN |
+| Inventory | `GET` | `/inventory/products/:productId/movements` | ADMIN |
+| Cash Sessions | `POST` | `/cash-sessions` | ADMIN, CASHIER |
+| Cash Sessions | `GET` | `/cash-sessions/me/open` | ADMIN, CASHIER |
+| Cash Sessions | `GET` | `/cash-sessions/:id` | ADMIN, CASHIER (sesión propia) |
+| Cash Sessions | `PATCH` | `/cash-sessions/:id/close` | ADMIN, CASHIER (sesión propia) |
+| Sales | `POST` | `/sales` | ADMIN, CASHIER |
+| Sales | `GET` | `/sales` | ADMIN, CASHIER |
+| Sales | `GET` | `/sales/:id` | ADMIN, CASHIER (según reglas del servicio) |
+| Cart | `GET` | `/cart` | CUSTOMER |
+| Cart | `POST` | `/cart/items` | CUSTOMER |
+| Cart | `PATCH` | `/cart/items/:itemId` | CUSTOMER |
+| Cart | `DELETE` | `/cart/items/:itemId` | CUSTOMER |
+| Addresses | `POST` | `/addresses` | CUSTOMER |
+| Addresses | `GET` | `/addresses` | CUSTOMER |
+| Addresses | `GET` | `/addresses/:id` | CUSTOMER |
+| Addresses | `PATCH` | `/addresses/:id` | CUSTOMER |
+| Addresses | `DELETE` | `/addresses/:id` | CUSTOMER |
+| Orders | `POST` | `/orders/checkout` | CUSTOMER |
+| Orders | `POST` | `/orders/social` | ADMIN |
+| Orders | `PATCH` | `/orders/:id/social-payment` | ADMIN |
+| Orders | `GET` | `/orders` | CUSTOMER (propios), ADMIN (todos) |
+| Orders | `GET` | `/orders/:id` | CUSTOMER (propio), ADMIN |
+| Orders | `PATCH` | `/orders/:id/status` | ADMIN |
+| Webhooks | `POST` | `/webhooks/mockpay` | Público (proveedor de pago) |
+| Health | `GET` | `/healthz` | Público |
+
+### Flujo de pedidos WEB
+
+1. El cliente administra sus direcciones y su carrito.
+2. `POST /orders/checkout` valida dirección, carrito, productos, cantidades y stock; calcula importes desde la base de datos y crea el pedido y pago en estado `PENDING`.
+3. La API solicita una intención de pago a MockPay y devuelve la URL de checkout.
+4. MockPay notifica el resultado a `POST /webhooks/mockpay`.
+5. El servidor consulta la transacción con MockPay y comprueba su estado, comercio, pedido, importe y moneda antes de procesarla.
+6. En caso de aprobación, el pedido pasa a `PAID` y el inventario se descuenta dentro de una transacción.
+
+### Flujo de pedidos SOCIAL
+
+1. Un administrador crea el pedido mediante `POST /orders/social`, proporcionando datos del cliente y productos. Los precios y el total se calculan desde la base de datos.
+2. El pedido queda en `PENDING` y se registra un pago manual pendiente (`MANUAL_CASH`, `MANUAL_BANK_TRANSFER` o `MANUAL_QR`).
+3. El administrador confirma el pago mediante `PATCH /orders/:id/social-payment`.
+4. La API verifica que el pedido sea SOCIAL y que tanto el pedido como el pago sigan `PENDING`. En una transacción, descuenta stock, registra los movimientos, aprueba el pago, cambia el pedido a `PAID` y guarda el historial.
+5. Una confirmación repetida se rechaza con `409 Conflict`, evitando un segundo descuento.
+
+La confirmación SOCIAL es manual: el endpoint registra la decisión del administrador. No verifica automáticamente depósitos ni transferencias bancarias.
+
+### Estados logísticos
+
+El endpoint `PATCH /orders/:id/status` permite al administrador avanzar el pedido de `PAID` a `IN_DELIVERY` y de `IN_DELIVERY` a `DELIVERED`, registrando cada cambio en el historial.
+
+## Despliegue en Render
+
+El repositorio no incluye un `render.yaml`; la configuración del servicio se administra desde el panel de Render. Como referencia, los comandos de despliegue para el proyecto son:
+
+**Build Command**
 
 ```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
+pnpm install --frozen-lockfile && pnpm exec prisma generate --config ./prisma7.config.ts && pnpm build
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+**Start Command**
 
 ```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
+pnpm start:prod
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+**Migraciones de producción**
 
 ```bash
-$ npx @nestjs/observe link
+pnpm exec prisma migrate deploy --config ./prisma7.config.ts
 ```
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+Ejecuta las migraciones como paso previo o separado del despliegue, según las opciones disponibles en tu servicio Render. Verifica que `DATABASE_URL`, `APP_DATABASE_URL`, `JWT_SECRET`, `MOCKPAY_SECRET_KEY` y `MOCKPAY_PUBLIC_KEY` estén configuradas en el entorno de producción. Configura el health check path como `/healthz` si tu servicio usa health checks.
 
-Or do it by hand:
+## Modelo de datos
 
-```bash
-$ pnpm install @nestjs/observe
-```
+- Esquema fuente: [`prisma/schema.prisma`](prisma/schema.prisma).
+- Modelo editable DBML: [`docs/der-pos-ecommerce.dbml`](docs/der-pos-ecommerce.dbml).
+- Diagrama ER renderizable en GitHub: [`docs/ERD.md`](docs/ERD.md).
 
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
+El DBML y el diagrama se deben mantener sincronizados con `schema.prisma` cuando cambien modelos, campos, enums o relaciones.
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
+## Seguridad y operación
 
-## Resources
+- No publiques secretos ni archivos `.env`.
+- Usa roles ADMIN, CASHIER y CUSTOMER de acuerdo con las responsabilidades de cada endpoint.
+- Mantén las claves de MockPay únicamente en variables de entorno.
+- Las pruebas que creen pedidos o confirmen pagos deben realizarse con datos de prueba y en una base de datos controlada: confirmar un pago SOCIAL descuenta inventario.
+- No ejecutes comandos destructivos de Prisma contra la base de datos de producción.
 
-Check out a few resources that may come in handy when working with NestJS:
+## Referencias
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- [Documentación de NestJS](https://docs.nestjs.com/)
+- [Documentación de Prisma ORM 7](https://www.prisma.io/docs/orm/v7)
+- [Prisma Migrate deploy](https://www.prisma.io/docs/cli/v7/migrate/deploy)
+- [Prisma Client generate](https://www.prisma.io/docs/cli/v7/generate)
+- [Neon](https://neon.tech/docs)

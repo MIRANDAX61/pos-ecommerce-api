@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -17,12 +16,11 @@ import { SalesModule } from './sales/sales.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CartModule } from './cart/cart.module.js';
 import { AddressesModule } from './addresses/addresses.module.js';
-import { AddressesService } from './addresses/addresses.service.js';
-import { AddressesController } from './addresses/addresses.controller.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { HealthModule } from './health/health.module.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 import { MockPayModule } from './mockpay/mockpay.module.js';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -45,7 +43,7 @@ import { MockPayModule } from './mockpay/mockpay.module.js';
     WebhooksModule,
     MockPayModule,
   ],
-  controllers: [AppController, AddressesController],
-  providers: [AppService, AddressesService],
+  controllers: [AppController],
+  providers: [AppService],
 })
 export class AppModule {}

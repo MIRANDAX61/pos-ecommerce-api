@@ -2,6 +2,7 @@
 import { Type } from 'class-transformer';
 
 import {
+  Allow,
   IsDefined,
   IsIn,
   IsISO8601,
@@ -46,6 +47,23 @@ export class MockPayWebhookDto {
   @IsOptional()
   @IsString()
   failure_reason?: string | null;
+
+  // Campos adicionales enviados por MockPay.
+  // No los utilizamos para procesar los pagos.
+  @Allow()
+  card_brand?: unknown;
+
+  @Allow()
+  last4?: unknown;
+
+  @Allow()
+  customer_phone?: unknown;
+
+  @Allow()
+  customer_address?: unknown;
+
+  @Allow()
+  customer_zip?: unknown;
 
   @IsDefined()
   @IsObject()

@@ -35,6 +35,26 @@ type WebhookResponseForLog = {
   on(event: 'finish', listener: () => void): unknown;
 };
 
+function toLogValue(value: unknown): string {
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return String(value);
+  }
+
+  if (value === null || value === undefined) {
+    return 'N/D';
+  }
+
+  try {
+    return JSON.stringify(value) ?? 'N/D';
+  } catch {
+    return '[valor no serializable]';
+  }
+}
+
 class WebhookRequestLoggerInterceptor implements NestInterceptor {
   private readonly logger = new Logger(
     WebhookRequestLoggerInterceptor.name,
@@ -56,18 +76,17 @@ class WebhookRequestLoggerInterceptor implements NestInterceptor {
     const orderId =
       metadata &&
       typeof metadata === 'object' &&
+      !Array.isArray(metadata) &&
       'order_id' in metadata
-        ? String(
-            (metadata as { order_id?: unknown }).order_id ?? 'N/D',
-          )
+        ? toLogValue(metadata.order_id)
         : 'N/D';
 
     const fields = Object.keys(body ?? {}).join(', ');
 
     this.logger.log(
       `HTTP WEBHOOK ENTRANTE | ${request.method} ${request.originalUrl} | ` +
-      `Evento: ${String(body?.['event'] ?? 'N/D')} | ` +
-      `Transacción: ${String(body?.['id'] ?? 'N/D')} | ` +
+      `Evento: ${toLogValue(body?.['event'])} | ` +
+      `Transacción: ${toLogValue(body?.['id'])} | ` +
       `Pedido: ${orderId} | Campos: ${fields || '(ninguno)'}`,
     );
 

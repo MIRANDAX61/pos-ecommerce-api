@@ -1,11 +1,19 @@
 
 import {
   Body,
+  CallHandler,
   Controller,
+  ExecutionContext,
   HttpCode,
+  HttpException,
   HttpStatus,
+  Logger,
+  NestInterceptor,
   Post,
+  UseInterceptors,
 } from '@nestjs/common';
+
+import { catchError, Observable, throwError } from 'rxjs';
 
 import {
   ApiOperation,
@@ -16,6 +24,76 @@ import {
 import { WebhooksService } from './webhooks.service.js';
 import { MockPayWebhookDto } from './dto/mockpay-webhook.dto.js';
 
+type WebhookRequestForLog = {
+  method: string;
+  originalUrl: string;
+  body?: Record<string, unknown>;
+};
+
+type WebhookResponseForLog = {
+  statusCode: number;
+  on(event: 'finish', listener: () => void): unknown;
+};
+
+class WebhookRequestLoggerInterceptor implements NestInterceptor {
+  private readonly logger = new Logger(
+    WebhookRequestLoggerInterceptor.name,
+  );
+
+  intercept(
+    context: ExecutionContext,
+    next: CallHandler,
+  ): Observable<unknown> {
+    const request =
+      context.switchToHttp().getRequest<WebhookRequestForLog>();
+
+    const response =
+      context.switchToHttp().getResponse<WebhookResponseForLog>();
+
+    const body = request.body;
+    const metadata = body?.['metadata'];
+
+    const orderId =
+      metadata &&
+      typeof metadata === 'object' &&
+      'order_id' in metadata
+        ? String(
+            (metadata as { order_id?: unknown }).order_id ?? 'N/D',
+          )
+        : 'N/D';
+
+    const fields = Object.keys(body ?? {}).join(', ');
+
+    this.logger.log(
+      `HTTP WEBHOOK ENTRANTE | ${request.method} ${request.originalUrl} | ` +
+      `Evento: ${String(body?.['event'] ?? 'N/D')} | ` +
+      `Transacción: ${String(body?.['id'] ?? 'N/D')} | ` +
+      `Pedido: ${orderId} | Campos: ${fields || '(ninguno)'}`,
+    );
+
+    response.on('finish', () => {
+      this.logger.log(
+        `HTTP WEBHOOK RESPUESTA | Status: ${response.statusCode}`,
+      );
+    });
+
+    return next.handle().pipe(
+      catchError((error: unknown) => {
+        const details =
+          error instanceof HttpException
+            ? JSON.stringify(error.getResponse())
+            : error instanceof Error
+              ? error.message
+              : String(error);
+
+        this.logger.error(`ERROR EN WEBHOOK | ${details}`);
+
+        return throwError(() => error);
+      }),
+    );
+  }
+}
+
 @ApiTags('Webhooks')
 @Controller('webhooks')
 export class WebhooksController {
@@ -24,6 +102,7 @@ export class WebhooksController {
   ) {}
 
   @Post('mockpay')
+  @UseInterceptors(new WebhookRequestLoggerInterceptor())
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Recibir notificaciones de pago de MockPay',

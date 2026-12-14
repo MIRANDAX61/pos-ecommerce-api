@@ -30,6 +30,8 @@ import type { AuthenticatedRequest } from '../auth/interfaces/authenticated-requ
 import { OrdersService } from './orders.service.js';
 import { CheckoutDto } from './dto/checkout.dto.js';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
+import { CreateSocialOrderDto } from './dto/create-social-order.dto.js';
+import { ConfirmSocialPaymentDto } from './dto/confirm-social-payment.dto.js';
 
 @ApiTags('Orders')
 @ApiBearerAuth()
@@ -60,6 +62,50 @@ export class OrdersController {
   }
 
 
+  @Post('social')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Crear un pedido proveniente de redes sociales',
+  })
+  createSocialOrder(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: CreateSocialOrderDto,
+  ) {
+    if (!request.user) {
+      throw new UnauthorizedException('Usuario no autenticado');
+    }
+
+    return this.ordersService.createSocialOrder(
+      request.user.id,
+      dto,
+    );
+  }
+
+  @Patch(':id/social-payment')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Confirmar manualmente el pago de un pedido SOCIAL',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'UUID del pedido',
+  })
+  confirmSocialPayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: ConfirmSocialPaymentDto,
+  ) {
+    if (!request.user) {
+      throw new UnauthorizedException('Usuario no autenticado');
+    }
+
+    return this.ordersService.confirmSocialPayment(
+      id,
+      request.user.id,
+      dto,
+    );
+  }
+  
   @Get()
   @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
   @ApiOperation({

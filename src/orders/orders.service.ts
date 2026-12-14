@@ -23,6 +23,8 @@ import { CheckoutDto } from './dto/checkout.dto.js';
 
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
 import { MockPayService } from '../mockpay/mockpay.service.js';
+import { CreateSocialOrderDto } from './dto/create-social-order.dto.js';
+import { ConfirmSocialPaymentDto } from './dto/confirm-social-payment.dto.js';
 
 import type {
   MockPayPaymentDetails,
@@ -291,6 +293,384 @@ export class OrdersService {
     }
   }
 
+
+
+async createSocialOrder(
+  adminUserId: string,
+  dto: CreateSocialOrderDto,
+) {
+  if (new Set(dto.items.map((item) => item.productId)).size !== dto.items.length) {
+    throw new BadRequestException(
+      'No puedes repetir un producto en el mismo pedido',
+    );
+  }
+
+  try {
+    return await this.prisma.$transaction(
+      async (tx) => {
+        // 1. Verificar el cliente si tiene una cuenta registrada.
+        if (dto.customerUserId) {
+          const customer = await tx.user.findUnique({
+            where: { id: dto.customerUserId },
+            select: { id: true, role: true },
+          });
+
+          if (!customer || customer.role !== UserRole.CUSTOMER) {
+            throw new NotFoundException(
+              'Cliente registrado no encontrado',
+            );
+          }
+        }
+
+        // 2. Validar productos y calcular el total desde la BD.
+        const orderItems: {
+          productId: string;
+          productName: string;
+          quantity: number;
+          unitPrice: string;
+          unitCost: string;
+          subtotal: string;
+        }[] = [];
+
+        let totalCents = 0;
+
+        for (const item of dto.items) {
+          const product = await tx.product.findUnique({
+            where: { id: item.productId },
+          });
+
+          if (!product || !product.isActive) {
+            throw new BadRequestException(
+              `El producto ${item.productId} no está disponible`,
+            );
+          }
+
+          if (product.stock < item.quantity) {
+            throw new BadRequestException(
+              `Stock insuficiente para ${product.name}. Disponible: ${product.stock}`,
+            );
+          }
+
+          const unitPrice = product.salePrice.toString();
+          const unitCost = product.purchaseCost.toString();
+
+          const subtotalCents =
+            toCents(unitPrice) * item.quantity;
+
+          totalCents += subtotalCents;
+
+          if (!Number.isSafeInteger(totalCents)) {
+            throw new BadRequestException(
+              'El total del pedido es demasiado grande',
+            );
+          }
+
+          orderItems.push({
+            productId: product.id,
+            productName: product.name,
+            quantity: item.quantity,
+            unitPrice,
+            unitCost,
+            subtotal: fromCents(subtotalCents),
+          });
+        }
+
+        // 3. Generar número único de pedido SOCIAL.
+        const orderNumber =
+          `SOC-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+
+        // 4. Crear pedido, detalles, pago e historial.
+        return tx.order.create({
+          data: {
+            orderNumber,
+            customerUserId: dto.customerUserId ?? null,
+            addressId: null,
+            cartId: null,
+
+            source: OrderSource.SOCIAL,
+            status: OrderStatus.PENDING,
+
+            customerName: dto.customerName,
+            customerPhone: dto.customerPhone,
+            deliveryAddress: dto.deliveryAddress,
+            deliveryReference: dto.deliveryReference ?? null,
+
+            total: fromCents(totalCents),
+            createdByUserId: adminUserId,
+
+            items: {
+              create: orderItems,
+            },
+
+            payment: {
+              create: {
+                provider: `MANUAL_${dto.paymentMethod}`,
+                amount: fromCents(totalCents),
+                status: PaymentStatus.PENDING,
+              },
+            },
+
+            statusHistory: {
+              create: {
+                changedByUserId: adminUserId,
+                previousStatus: null,
+                newStatus: OrderStatus.PENDING,
+                note: 'Pedido SOCIAL creado por administrador',
+              },
+            },
+          },
+          include: {
+            customer: {
+              select: {
+                id: true,
+                fullName: true,
+                email: true,
+              },
+            },
+            items: true,
+            payment: true,
+            statusHistory: {
+              orderBy: {
+                changedAt: 'asc',
+              },
+            },
+          },
+        });
+      },
+      {
+        isolationLevel: 'Serializable',
+      },
+    );
+  } catch (error: unknown) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error
+    ) {
+      if (error.code === 'P2034') {
+        throw new ConflictException(
+          'Conflicto concurrente al crear el pedido SOCIAL. Inténtalo nuevamente.',
+        );
+      }
+
+      if (error.code === 'P2002') {
+        throw new ConflictException(
+          'El pedido SOCIAL ya existe o tiene un identificador duplicado',
+        );
+      }
+    }
+
+    throw error;
+  }
+}
+
+
+
+async confirmSocialPayment(
+  orderId: string,
+  adminUserId: string,
+  dto: ConfirmSocialPaymentDto,
+) {
+  try {
+    return await this.prisma.$transaction(
+      async (tx) => {
+        // 1. Buscar el pedido y su pago.
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: {
+            payment: true,
+            items: true,
+          },
+        });
+
+        if (!order) {
+          throw new NotFoundException('Pedido no encontrado');
+        }
+
+        if (order.source !== OrderSource.SOCIAL) {
+          throw new BadRequestException(
+            'Este endpoint solamente permite confirmar pedidos SOCIAL',
+          );
+        }
+
+        if (!order.payment) {
+          throw new NotFoundException(
+            'El pedido no tiene un pago registrado',
+          );
+        }
+
+        // 2. Verificar que sea un pago manual pendiente.
+        if (!order.payment.provider.startsWith('MANUAL_')) {
+          throw new ConflictException(
+            'El pedido no tiene un método de pago manual',
+          );
+        }
+
+        if (
+          order.status !== OrderStatus.PENDING ||
+          order.payment.status !== PaymentStatus.PENDING
+        ) {
+          throw new ConflictException(
+            'El pedido o el pago ya fueron procesados',
+          );
+        }
+
+        if (order.items.length === 0) {
+          throw new ConflictException(
+            'El pedido no contiene productos',
+          );
+        }
+
+        // 3. Descontar inventario y registrar movimientos.
+        for (const item of order.items) {
+          const product = await tx.product.findUnique({
+            where: { id: item.productId },
+          });
+
+          if (!product || !product.isActive) {
+            throw new ConflictException(
+              `El producto ${item.productName} ya no está disponible`,
+            );
+          }
+
+          if (product.stock < item.quantity) {
+            throw new ConflictException(
+              `Stock insuficiente para ${product.name}. Disponible: ${product.stock}`,
+            );
+          }
+
+          const stockUpdate = await tx.product.updateMany({
+            where: {
+              id: product.id,
+              isActive: true,
+              stock: product.stock,
+              AND: [
+                {
+                  stock: {
+                    gte: item.quantity,
+                  },
+                },
+              ],
+            },
+            data: {
+              stock: {
+                decrement: item.quantity,
+              },
+            },
+          });
+
+          if (stockUpdate.count !== 1) {
+            throw new ConflictException(
+              `El stock de ${product.name} cambió durante el procesamiento`,
+            );
+          }
+
+          await tx.stockMovement.create({
+            data: {
+              productId: product.id,
+              performedByUserId: adminUserId,
+              orderItemId: item.id,
+              movementType: MovementType.ONLINE_ORDER,
+              quantity: item.quantity,
+              stockBefore: product.stock,
+              stockAfter: product.stock - item.quantity,
+              reason: `Pedido SOCIAL ${order.orderNumber} pagado manualmente`,
+            },
+          });
+        }
+
+        // 4. Confirmar el pago.
+        await tx.payment.update({
+          where: {
+            id: order.payment.id,
+          },
+          data: {
+            status: PaymentStatus.APPROVED,
+            paidAt: new Date(),
+            ...(dto.reference?.trim()
+              ? { providerReference: dto.reference.trim() }
+              : {}),
+          },
+        });
+
+        // 5. Actualizar el estado del pedido.
+        const orderUpdate = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: OrderStatus.PENDING,
+          },
+          data: {
+            status: OrderStatus.PAID,
+          },
+        });
+
+        if (orderUpdate.count !== 1) {
+          throw new ConflictException(
+            'El pedido ya fue modificado',
+          );
+        }
+
+        // 6. Registrar el historial.
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId: order.id,
+            changedByUserId: adminUserId,
+            previousStatus: OrderStatus.PENDING,
+            newStatus: OrderStatus.PAID,
+            note: 'Pago manual confirmado por administrador',
+          },
+        });
+
+        // 7. Devolver el pedido actualizado.
+        return tx.order.findUniqueOrThrow({
+          where: {
+            id: order.id,
+          },
+          include: {
+            customer: {
+              select: {
+                id: true,
+                fullName: true,
+                email: true,
+              },
+            },
+            items: true,
+            payment: true,
+            statusHistory: {
+              orderBy: {
+                changedAt: 'asc',
+              },
+            },
+          },
+        });
+      },
+      {
+        isolationLevel: 'Serializable',
+      },
+    );
+  } catch (error: unknown) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error
+    ) {
+      if (error.code === 'P2034') {
+        throw new ConflictException(
+          'Conflicto concurrente al confirmar el pago SOCIAL',
+        );
+      }
+
+      if (error.code === 'P2002') {
+        throw new ConflictException(
+          'La referencia del pago ya está registrada',
+        );
+      }
+    }
+
+    throw error;
+  }
+}
+
   // Consultar pedidos: ADMIN ve todos y CUSTOMER solo los propios.
   async findAll(userId: string, role: OrderRole) {
     return this.prisma.order.findMany({
@@ -444,8 +824,7 @@ export class OrdersService {
           isolationLevel: 'Serializable',
         },
       );
-    
-    } catch (error: unknown) {
+      } catch (error: unknown) {
       if (
         typeof error === 'object' &&
         error !== null &&
